@@ -141,12 +141,35 @@ describe("isAllowedAuthorizationOrigin", () => {
 });
 
 describe("authorizationSecurityHeaders", () => {
-  it("allows the validated OAuth callback origin across a form redirect", () => {
+  it("allows an HTTPS callback to forward to another host after the form redirect", () => {
     expect(
       authorizationSecurityHeaders("https://chatgpt.com/connector/oauth/callback").get(
         "Content-Security-Policy",
       ),
-    ).toContain("form-action 'self' https://chatgpt.com;");
+    ).toContain("form-action 'self' https:;");
+  });
+
+  it("allows a loopback HTTP callback and HTTPS hops after it", () => {
+    expect(
+      authorizationSecurityHeaders("http://127.0.0.1:9999/callback").get("Content-Security-Policy"),
+    ).toContain("form-action 'self' https: http://127.0.0.1:9999;");
+  });
+
+  it("allows only the consent page's own script", async () => {
+    const html = renderConsentPage({
+      clientName: "Claude",
+      csrfToken: "csrf",
+      expiresInMinutes: 10,
+      flowId: "flow",
+      redirectUri: "https://claude.ai/callback",
+    });
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    expect(scripts).toHaveLength(1);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scripts[0][1]));
+    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    expect(authorizationSecurityHeaders().get("Content-Security-Policy")).toContain(
+      `script-src 'sha256-${hash}';`,
+    );
   });
 
   it("keeps error pages restricted to same-origin form targets", () => {

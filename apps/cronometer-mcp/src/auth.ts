@@ -12,6 +12,7 @@ import {
 import { captureException } from "@sentry/cloudflare";
 import { waitUntil } from "cloudflare:workers";
 import { renderConsentPage } from "./consent/ConsentPage";
+import { SUBMIT_SCRIPT_HASH } from "./consent/submit-script";
 import { clientPlatform } from "./client-platform";
 import { authorizationLogPayload, classifySignup, markSignedIn, type SignupStatus } from "./signup-log";
 import { telemetryUserId } from "./telemetry-user";
@@ -296,15 +297,21 @@ function authenticationErrorMessage(error: unknown): string {
 export function authorizationSecurityHeaders(redirectUri?: string): Headers {
   const formActions = ["'self'"];
   if (redirectUri) {
+    // Browsers apply form-action to every redirect that follows the submit, and
+    // a client's callback may forward to another host (agent.meta.ai sends people
+    // on to muse.ai). Naming only the callback origin blocks that hop: the grant
+    // is used up, the page appears frozen, and a second click reports it expired.
     const redirect = new URL(redirectUri);
     if (redirect.protocol === "https:" || redirect.protocol === "http:") {
-      formActions.push(redirect.origin);
+      formActions.push("https:");
     }
+    // Loopback callbacks of local clients use plain HTTP.
+    if (redirect.protocol === "http:") formActions.push(redirect.origin);
   }
 
   return new Headers({
     "Cache-Control": "no-store",
-    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formActions.join(" ")}; frame-ancestors 'none'; base-uri 'none'`,
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src ${SUBMIT_SCRIPT_HASH}; form-action ${formActions.join(" ")}; frame-ancestors 'none'; base-uri 'none'`,
     "Content-Type": "text/html; charset=utf-8",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",

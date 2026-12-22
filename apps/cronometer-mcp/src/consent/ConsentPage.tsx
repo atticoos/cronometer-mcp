@@ -2,6 +2,7 @@ import type { FC } from "hono/jsx";
 import { AlertIcon, ChevronIcon, ClientMark, LeafIcon, LockIcon, GroupIcon, XIcon } from "./icons";
 import { PERMISSION_GROUPS } from "./permissions";
 import { CONSENT_CSS } from "./styles";
+import { SUBMIT_SCRIPT } from "./submit-script";
 
 export interface ConsentPageProps {
   clientName: string;
@@ -154,10 +155,10 @@ const ConsentPage: FC<ConsentPageProps> = (props) => {
                     </div>
                   </details>
                   <div class="actions">
-                    <button type="submit" class="btn" name="action" value="deny" formnovalidate>
+                    <button type="submit" class="btn" name="action" value="deny" formnovalidate data-busy="Cancelling…">
                       Cancel
                     </button>
-                    <button type="submit" class="btn primary" name="action" value="allow">
+                    <button type="submit" class="btn primary" name="action" value="allow" data-busy="Connecting…">
                       Allow access
                     </button>
                   </div>
@@ -195,6 +196,7 @@ const ConsentPage: FC<ConsentPageProps> = (props) => {
             <span>This request expires in {props.expiresInMinutes} minutes.</span>
           </footer>
         </main>
+        <script dangerouslySetInnerHTML={{ __html: SUBMIT_SCRIPT }} />
       </body>
     </html>
   );
