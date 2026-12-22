@@ -80,20 +80,51 @@ function toolCallLogSink() {
 
 const mcpHandler = {
   async fetch(request: Request, env: RuntimeEnv, ctx: ExecutionContext): Promise<Response> {
+    const platform = clientPlatform(request.headers.get("User-Agent"));
+    let challenge: string | undefined;
     const response = await createMcpHandler(() =>
       createServer(
-        () => reauthorize(request, env),
+        async () => (challenge = await reauthorize(request, env)),
         env.TELEMETRY_USER_ID_SECRET,
-        clientPlatform(request.headers.get("User-Agent")),
+        platform,
         clientUserAgent(request.headers.get("User-Agent")),
       ),
     )(request, env, ctx);
     // Tool calls are POSTs answered over a stream. GET opens a long-lived
     // notification stream, which must not hold the trace open.
     if (request.method !== "POST") return response;
-    return holdTraceUntilBodyDone(response, (promise) => ctx.waitUntil(promise));
+    const held = holdTraceUntilBodyDone(response, (promise) => ctx.waitUntil(promise));
+    // ChatGPT prompts for sign-in from the `mcp/www_authenticate` tool result.
+    // Every other client follows the MCP spec and only reacts to an HTTP 401.
+    if (platform === "chatgpt") return held;
+    return challengeOverHttp(held, () => challenge);
   },
 } satisfies ExportedHandler<RuntimeEnv>;
+
+/**
+ * Replaces the response with an HTTP 401 if a tool found the Cronometer session
+ * expired. Response headers are normally sent before the tool finishes, so wait
+ * for the first body chunk, which carries the tool result, before choosing.
+ */
+async function challengeOverHttp(
+  response: Response,
+  getChallenge: () => string | undefined,
+): Promise<Response> {
+  if (!response.body) return response;
+  const [peek, body] = response.body.tee();
+  const reader = peek.getReader();
+  // A failed read also reaches the client through `body`.
+  await reader.read().catch(() => undefined);
+  void reader.cancel().catch(() => undefined);
+
+  const challenge = getChallenge();
+  if (!challenge) return new Response(body, response);
+  void body.cancel().catch(() => undefined);
+  return Response.json(
+    { error: "invalid_token", error_description: "Sign in to Cronometer again" },
+    { status: 401, headers: { "Cache-Control": "no-store", "WWW-Authenticate": challenge } },
+  );
+}
 
 async function reauthorize(request: Request, env: RuntimeEnv): Promise<string | undefined> {
   const url = new URL(request.url);

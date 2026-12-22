@@ -86,6 +86,10 @@ input:focus { border-color: var(--accent); outline: none; }
 .actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding-top: 4px; }
 .btn { font: inherit; font-weight: 700; border-radius: 10px; padding: 12px; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn[aria-disabled="true"] { cursor: progress; opacity: .7; }
+.btn.loading::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: 8px; vertical-align: -.05em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn.loading::before { animation: none; } }
 .return { text-align: center; font-size: 12.5px; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
 .return b { color: var(--ink); font-weight: 600; }
 
