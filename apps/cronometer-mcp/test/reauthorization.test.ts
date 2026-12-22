@@ -100,13 +100,21 @@ function tokenRequest(clientId: string, fields: Record<string, string>) {
   });
 }
 
-function callTool(accessToken: string, name = "add_food_entry", args: object = diaryWrite) {
+const CHATGPT = "openai-mcp/1.0.0";
+
+function callTool(
+  accessToken: string,
+  name = "add_food_entry",
+  args: object = diaryWrite,
+  userAgent = CHATGPT,
+) {
   return worker.fetch(resource, {
     method: "POST",
     headers: {
       Accept: "application/json, text/event-stream",
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
+      "User-Agent": userAgent,
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   });
@@ -158,6 +166,33 @@ describe("Cronometer OAuth reauthorization", () => {
     const renewed = await authorize(clientId);
     expect((await toolResult(await callTool(renewed.access_token))).isError).toBeFalsy();
   });
+
+  it.each(["", "Claude-User", "some-mcp-client/1.0"])(
+    "answers an expired Cronometer session with HTTP 401 for client %j",
+    async (userAgent) => {
+      const clientId = await registerClient();
+      const initial = await authorize(clientId);
+      const call = (token: string) => callTool(token, undefined, undefined, userAgent);
+      expect((await toolResult(await call(initial.access_token))).isError).toBeFalsy();
+
+      mobileSession = "fresh-mobile-session";
+      const expired = await call(initial.access_token);
+      expect(expired.status).toBe(401);
+      expect(expired.headers.get("WWW-Authenticate")).toBe(
+        `Bearer resource_metadata="${metadata}", error="invalid_token", error_description="Sign in to Cronometer again"`,
+      );
+      expect(await expired.json()).toMatchObject({ error: "invalid_token" });
+
+      // The refresh a client tries first must fail so that it starts a new sign-in.
+      const refresh = await tokenRequest(clientId, {
+        grant_type: "refresh_token", refresh_token: initial.refresh_token,
+      });
+      expect(await refresh.json()).toMatchObject({ error: "invalid_grant" });
+
+      const renewed = await authorize(clientId);
+      expect((await toolResult(await call(renewed.access_token))).isError).toBeFalsy();
+    },
+  );
 
   it("rejects an expired MCP bearer before calling Cronometer and permits OAuth refresh", async () => {
     const clientId = await registerClient();
